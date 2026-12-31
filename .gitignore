@@ -1,0 +1,7 @@
+.build/
+.build-rime/
+.swiftpm/
+Artifacts/
+Tests/SwiftRimeTests/Resources/Data/
+SwiftRime.md
+.DS_Store

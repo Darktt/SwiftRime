@@ -1,0 +1,80 @@
+# SwiftRime
+
+Swift 6 的 librime 1.19.1 橋接套件。提供單一 `SwiftRime` 產品，支援 iOS 18 以上的 arm64 裝置與模擬器。另附 macOS 13 以上的 arm64 版本供本機測試。執行期間無須網路，程式庫不含詞庫。
+
+## 從原始碼建置
+
+在 Apple Silicon Mac 安裝完整 Xcode、Python 3、CMake 3.25 至 3.31 和 Ninja。若未安裝建置工具，可以在倉庫根目錄使用隔離環境。
+
+```sh
+python3 -m venv .build-rime/tools
+source .build-rime/tools/bin/activate
+python3 -m pip install cmake==3.31.6 ninja==1.13.2
+Scripts/prepare.sh
+Scripts/build-librime.sh
+shasum -a 256 -c Artifacts/SHA256SUMS
+swift package describe
+swift test
+```
+
+`prepare.sh` 校驗下載檔後才解壓，並產生測試資料。若校驗失敗，刪除錯誤訊息指定的單一快取檔再試。原生建置使用 C++17、Release、`-fapplication-extension`，關閉 librime 日誌與外掛載入。以 libtool 合併每個平台的靜態庫，再由 xcodebuild 建立 `Artifacts/CRime.xcframework`。SwiftPM 連結系統 libc++。可設定 `JOBS=4` 降低平行編譯數。
+
+**先建置再匯入本機套件。** SwiftPM 在解析時就需要 XCFramework。倉庫不包含二進位檔，直接用遠端 Git URL 解析尚不可用。每次建置會產生該次輸出的 SHA-256 清單，編譯器與路徑可能影響結果。下載版本與雜湊見 [來源清單](Scripts/sources.lock) 和 [相依授權](THIRD_PARTY.md)。
+
+## 使用方式
+
+呼叫端提供唯讀共用資料及獨立的可寫目錄。首次使用完整原始詞庫時，將 [default.custom.yaml](Fixtures/default.custom.yaml) 複製至使用者目錄後部署。已有自訂檔時請合併 schema_list，避免覆寫其他設定。預設會讀取共用目錄的 build，並將部署結果寫到使用者目錄的 build。明確指定的目錄須事先存在。
+
+```swift
+import Foundation
+import SwiftRime
+
+func example(shared: URL, user: URL, needsDeployment: Bool) async throws -> String? {
+    let engine = RimeEngine.shared
+    try await engine.start(configuration: .init(sharedDataDirectory: shared, userDataDirectory: user))
+    do {
+        if needsDeployment { try await engine.deploy() }
+        let session = try await engine.openSession(schema: .bopomofo)
+        for symbol in "ㄋㄧˇ" {
+            _ = try await engine.process(.bopomofo(symbol), in: session)
+        }
+        let page = try await engine.snapshot(in: session)
+        var output: String?
+        if let candidate = page.candidates.first(where: { $0.text == "你" }) {
+            let result = try await engine.select(candidate.id, in: session)
+            output = result.committedText
+            if output == nil && result.snapshot.isComposing {
+                output = try await engine.commit(in: session).committedText
+            }
+        }
+        _ = try await engine.clear(in: session)
+        try await engine.closeSession(session)
+        try await engine.shutdown()
+        return output
+    } catch {
+        try? await engine.shutdown()
+        throw error
+    }
+}
+```
+
+此例獨占引擎且只查當頁。[完整範例](Examples/Smoke.swift) 示範翻頁及地球拼音。一般鍵盤應保留引擎、按順序處理每次操作的結果，並遵守以下原則。
+
+- 只寫入 `committedText`。部分選字可以繼續組字，是否確認整段由使用者決定。遇到 `snapshotFailedAfterCommit(text:)` 時寫入一次，僅重讀快照，不重送按鍵。
+- 空白及退格先送引擎。僅當 `handled == false` 且無提交時，才執行一次原本操作。
+- 候選重排時保存原 ID。每次按鍵、選字、翻頁、確認、清除與切換都更新版本。游標與選取範圍用 UTF-8 位元組表示，透過 `stringIndex(atUTF8Offset:)` 轉換。
+- 由宿主管理資料版本及跨程序寫入。部署前關閉所有 Session。大型部署宜在主程式完成，啟動時會檢查已建置資料和方案清單。不同程序各自持有引擎。
+
+## 驗證
+
+```sh
+swift test --sanitize=address
+Scripts/smoke.sh macosx
+Scripts/smoke.sh iphoneos
+# 先啟動一台 arm64 iOS 模擬器，或用 SIMULATOR_UDID 指定已啟動的裝置
+Scripts/smoke.sh iphonesimulator
+```
+
+實測使用 Xcode 27.3、Swift 6.4.4、CMake 3.31.6、Ninja 1.13.2。兩個單元測試涵蓋鍵碼、混合文字索引、重複候選及模擬提交後讀取失敗。macOS 真實引擎測試涵蓋部署、重啟、雙 Session、編輯、翻頁、過期 ID 和兩方案單次提交。macOS 與 iOS 27.3 模擬器均執行最小範例，注音與地球拼音皆可選出「你」。iOS 真機目標完成編譯與連結，尚未在實機或鍵盤擴充功能中執行。
+
+Swift 測試通過 Address Sanitizer。原生靜態庫使用 Release 建置，未做完整原生記憶體洩漏分析。未驗證 Intel、其他方案、所有 OpenCC 轉換及跨程序並行更新。
