@@ -2,19 +2,29 @@
 
 Swift 6 的 librime 1.19.1 橋接套件。提供單一 `SwiftRime` 產品，支援 iOS 18 以上的 arm64 裝置與模擬器。另附 macOS 13 以上的 arm64 版本供本機測試。執行期間無須網路，程式庫不含詞庫。
 
-## 透過 Swift Package Manager 安裝
+## 以本機 Swift Package 安裝
 
-在 Xcode 選擇 **File → Add Package Dependencies**，貼上 `https://github.com/Darktt/SwiftRime.git`，選擇版本 `0.1.0` 並加入 `SwiftRime` 產品。使用 Package.swift 時，分別在套件和目標的 dependencies 中加入下列宣告。
+1. 使用已有的 SwiftRime 工作目錄，或下載 [0.1.0 原始碼 ZIP](https://github.com/Darktt/SwiftRime/archive/refs/tags/0.1.0.zip)，解壓縮後將資料夾命名為 `SwiftRime`。
+2. 在 Xcode 選擇 **File → Add Package Dependencies → Add Local**，選取含有 `Package.swift` 的 SwiftRime 目錄，並將 `SwiftRime` 產品加入需要的 target。
+3. 使用 `import SwiftRime`。首次解析時需要網路，SwiftPM 會自動從 [GitHub Releases](https://github.com/Darktt/SwiftRime/releases/tag/0.1.0) 下載 `CRime.xcframework.zip`，並以 Package.swift 內的 SHA-256 校驗。原生授權聲明附於 XCFramework 根目錄。
+
+使用端無須執行建置腳本、下載 C++ 原始碼或手動解壓 XCFramework。請另外提供方案和詞庫。本機套件的 Swift 原始碼由使用端自行更新。
+
+如果使用另一個 Package.swift，且兩個套件目錄並列，在套件的 dependencies 加入
 
 ```swift
-.package(url: "https://github.com/Darktt/SwiftRime.git", from: "0.1.0")
+.package(path: "../SwiftRime")
 ```
+
+在需要的 target 的 dependencies 加入
 
 ```swift
 .product(name: "SwiftRime", package: "SwiftRime")
 ```
 
-SwiftPM 會從 [GitHub Releases](https://github.com/Darktt/SwiftRime/releases/tag/0.1.0) 下載 `CRime.xcframework.zip`，並以 Package.swift 中的 SHA-256 驗證。使用端無須安裝原生建置工具或下載 C++ 原始碼。請另外提供方案和詞庫。原生授權聲明附於 XCFramework 根目錄。
+### Git 版本解析限制
+
+此倉庫使用 SHA-256 Git 物件格式。在 Xcode 27.3 隨附的 SwiftPM 中，直接用遠端 Git URL 解析 0.1.0 會出現 `unexpected tree entry`。以上本機相依方式可略過 Git 版本解析，保留原生 ZIP 的下載及校驗。已用不包含 Artifacts 和建置快取的本機套件，在獨立專案驗證下載、連結與兩種方案的輸入。
 
 ## 開發與測試
 
@@ -43,7 +53,7 @@ SWIFTRIME_USE_LOCAL=1 swift test
 
 1. 完成本機原生建置與測試，執行 `Scripts/package-release.sh`。腳本會檢查檔案雜湊、附上第三方聲明，產生 `Artifacts/CRime.xcframework.zip` 並印出 SwiftPM checksum。
 2. 將 Package.swift 中的下載網址與 checksum 更新為新版本，提交後使用同一個版本標籤建立 GitHub Release，附上剛才產生的 ZIP。保留舊版本檔案，以免影響已鎖定的相依套件。
-3. 在全新專案中指定新版本，確認 SwiftPM 能自動下載、校驗並連結。
+3. 在全新專案中以本機相依方式加入該版本的原始碼，確認 SwiftPM 能自動下載、校驗並連結。
 
 ## 使用方式
 
