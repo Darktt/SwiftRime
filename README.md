@@ -18,7 +18,7 @@ Swift 6 的 librime 1.19.1 橋接套件。提供單一 `SwiftRime` 產品，支�
 .product(name: "SwiftRime", package: "SwiftRime")
 ```
 
-SwiftPM 會自動從 [GitHub Releases](https://github.com/Darktt/SwiftRime/releases/tag/0.1.0) 下載 `CRime.xcframework.zip`，並以 Package.swift 內的 SHA-256 校驗。原生授權聲明附於 XCFramework 根目錄。使用端無須安裝 CMake 或 Ninja，請另外提供方案和詞庫。
+SwiftPM 會自動從 [GitHub Releases](https://github.com/Darktt/SwiftRime/releases) 下載 `CRime.xcframework.zip`，並以 Package.swift 內的 SHA-256 校驗。原生授權聲明附於 XCFramework 根目錄。使用端無須安裝 CMake 或 Ninja，請另外提供方案和詞庫。
 
 ### 既有使用者
 
@@ -26,7 +26,7 @@ SwiftPM 會自動從 [GitHub Releases](https://github.com/Darktt/SwiftRime/relea
 
 ## 開發與測試
 
-從倉庫執行整合測試前，先執行 `Scripts/prepare.sh` 產生測試資料，再執行 `swift test`。這個準備步驟也會下載原生建置來源，僅供開發使用。
+從倉庫執行整合測試前，先執行 `Scripts/prepare.sh --data-only` 產生測試資料，再執行 `swift test`。此模式會略過 Boost 和編譯專用的原始碼。
 
 ### 從原始碼建置原生程式庫
 
@@ -47,11 +47,19 @@ SWIFTRIME_USE_LOCAL=1 swift test
 
 使用 `SWIFTRIME_USE_LOCAL=1` 時，SwiftPM 會改用已建置的本機 XCFramework。省略此環境變數即可驗證已發布的版本。下載版本與雜湊見 [來源清單](Scripts/sources.lock) 和 [相依授權](THIRD_PARTY.md)。
 
-### 發布新版
+### GitHub Actions
 
-1. 完成本機原生建置與測試，執行 `Scripts/package-release.sh`。腳本會檢查檔案雜湊、附上第三方聲明，產生 `Artifacts/CRime.xcframework.zip` 並印出 SwiftPM checksum。
-2. 將 Package.swift 中的下載網址與 checksum 更新為新版本，提交後使用同一個版本標籤建立 GitHub Release，附上剛才產生的 ZIP。保留舊版本檔案，以免影響已鎖定的相依套件。
-3. 在全新專案中使用遠端 Git URL 指定該版本，確認 SwiftPM 能自動下載、校驗並連結。
+[找出測試結果或手動執行 Test](https://github.com/Darktt/SwiftRime/actions/workflows/test.yml)。每次推送至 main 或建立、更新 pull request 時，Test 都會在 arm64 macOS 上準備測試詞庫，以 Package.swift 指定的已發布 XCFramework 執行 `swift test`。
+
+#### 手動發布新版
+
+1. 開啟 [Release](https://github.com/Darktt/SwiftRime/actions/workflows/release.yml)，按 **Run workflow**，選擇 `main`。
+2. 輸入高於目前版本的三段式版本號，例如 `0.1.1`，不加 `v`。不需要事先建立 tag 或修改 Package.swift。
+3. 預設勾選 `dry_run`，只建置、測試、打包並驗證新版 manifest。可在執行結果下載保留七天的 ZIP。確認後以相同版本重新執行並取消勾選，才會正式發布。
+
+每次執行都會從原始碼重建三個 arm64 平台，使用新程式庫執行 Swift 測試及 iOS 真機架構連結檢查。正式發布時會重新建置，以該次產生的 ZIP 校驗碼更新 Package.swift。流程會先上傳至草稿並比對 SHA-256，接著將提交和 tag 一起推送，最後公開 Release。
+
+僅發布工作具有 `contents: write` 權限，使用 GitHub 內建的 token。若 main 在建置期間有變更，請從最新 main 重跑。若上傳後中斷，先查看執行紀錄中的草稿 ID 及遠端 tag。若已推送 tag，請核對該版本 Package.swift 的 checksum 與草稿 ZIP，確認一致後發布該草稿。請勿覆寫已發布的標籤或資產。
 
 ## 使用方式
 

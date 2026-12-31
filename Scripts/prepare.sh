@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${1:-}" in
+  "") data_only=false ;;
+  --data-only) data_only=true ;;
+  *) echo "Usage: $0 [--data-only]" >&2; exit 2 ;;
+esac
 mkdir -p .build-rime
 fetch() {
   local file=".build-rime/$1"
@@ -11,6 +16,12 @@ fetch() {
   echo "$3  $file" | shasum -a 256 -c - || { echo "Checksum failed for $1" >&2; exit 1; }
 }
 while read -r repo version sha; do
+  if $data_only; then
+    case "$repo" in
+      rime/rime-*|BYVoid/OpenCC) ;;
+      *) continue ;;
+    esac
+  fi
   name=${repo##*/}
   fetch "$name.tar.gz" "https://codeload.github.com/$repo/tar.gz/$version" "$sha"
   dir=".build-rime/$name"
@@ -20,10 +31,12 @@ while read -r repo version sha; do
     touch "$dir/.$sha"
   fi
 done < Scripts/sources.lock
-fetch boost.tar.bz2 https://archives.boost.io/release/1.88.0/source/boost_1_88_0.tar.bz2 46d9d2c06637b219270877c9e16155cbd015b6dc84349af064c088e9b5b12f7b
-if [[ ! -f .build-rime/boost_1_88_0/.ready ]]; then
-  tar xf .build-rime/boost.tar.bz2 -C .build-rime boost_1_88_0/boost boost_1_88_0/LICENSE_1_0.txt
-  touch .build-rime/boost_1_88_0/.ready
+if ! $data_only; then
+  fetch boost.tar.bz2 https://archives.boost.io/release/1.88.0/source/boost_1_88_0.tar.bz2 46d9d2c06637b219270877c9e16155cbd015b6dc84349af064c088e9b5b12f7b
+  if [[ ! -f .build-rime/boost_1_88_0/.ready ]]; then
+    tar xf .build-rime/boost.tar.bz2 -C .build-rime boost_1_88_0/boost boost_1_88_0/LICENSE_1_0.txt
+    touch .build-rime/boost_1_88_0/.ready
+  fi
 fi
 
 data=Tests/SwiftRimeTests/Resources/Data

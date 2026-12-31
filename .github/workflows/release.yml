@@ -1,0 +1,96 @@
+name: Release
+run-name: Release ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'New stable version, e.g. 0.1.1 (no v prefix)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Build and test only. Uncheck to publish.'
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swiftrime-release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      checksum: ${{ steps.package.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check branch and version
+        run: |
+          test "$GITHUB_REF" = refs/heads/main || { echo "::error::Select main"; exit 1; }
+          python3 Scripts/release-manifest.py "$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+      - name: Install native build tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/python3" -m pip install cmake==3.31.6 ninja==1.13.2
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Build arm64 XCFramework
+        env:
+          JOBS: '3'
+        run: |
+          Scripts/prepare.sh
+          Scripts/build-librime.sh
+      - name: Test new library and link iOS example
+        run: |
+          SWIFTRIME_USE_LOCAL=1 swift test
+          Scripts/smoke.sh iphoneos
+      - name: Package and validate manifest
+        id: package
+        run: |
+          Scripts/package-release.sh
+          checksum=$(swift package compute-checksum Artifacts/CRime.xcframework.zip)
+          python3 Scripts/release-manifest.py "$VERSION" --checksum "$checksum"
+          swift package dump-package > /dev/null
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
+          echo "SHA-256 for $VERSION is $checksum." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CRime-${{ inputs.version }}
+          path: Artifacts/CRime.xcframework.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' && github.repository == 'Darktt/SwiftRime' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CRime-${{ inputs.version }}
+          path: Artifacts
+      - name: Publish verified ZIP and SwiftPM version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+        run: Scripts/publish-release.sh
