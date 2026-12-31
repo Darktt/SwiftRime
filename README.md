@@ -2,7 +2,25 @@
 
 Swift 6 的 librime 1.19.1 橋接套件。提供單一 `SwiftRime` 產品，支援 iOS 18 以上的 arm64 裝置與模擬器。另附 macOS 13 以上的 arm64 版本供本機測試。執行期間無須網路，程式庫不含詞庫。
 
-## 從原始碼建置
+## 透過 Swift Package Manager 安裝
+
+在 Xcode 選擇 **File → Add Package Dependencies**，貼上 `https://github.com/Darktt/SwiftRime.git`，選擇版本 `0.1.0` 並加入 `SwiftRime` 產品。使用 Package.swift 時，分別在套件和目標的 dependencies 中加入下列宣告。
+
+```swift
+.package(url: "https://github.com/Darktt/SwiftRime.git", from: "0.1.0")
+```
+
+```swift
+.product(name: "SwiftRime", package: "SwiftRime")
+```
+
+SwiftPM 會從 [GitHub Releases](https://github.com/Darktt/SwiftRime/releases/tag/0.1.0) 下載 `CRime.xcframework.zip`，並以 Package.swift 中的 SHA-256 驗證。使用端無須安裝原生建置工具或下載 C++ 原始碼。請另外提供方案和詞庫。原生授權聲明附於 XCFramework 根目錄。
+
+## 開發與測試
+
+從倉庫執行整合測試前，先執行 `Scripts/prepare.sh` 產生測試資料，再執行 `swift test`。這個準備步驟也會下載原生建置來源，僅供開發使用。
+
+### 從原始碼建置原生程式庫
 
 在 Apple Silicon Mac 安裝完整 Xcode、Python 3、CMake 3.25 至 3.31 和 Ninja。若未安裝建置工具，可以在倉庫根目錄使用隔離環境。
 
@@ -13,13 +31,19 @@ python3 -m pip install cmake==3.31.6 ninja==1.13.2
 Scripts/prepare.sh
 Scripts/build-librime.sh
 shasum -a 256 -c Artifacts/SHA256SUMS
-swift package describe
-swift test
+SWIFTRIME_USE_LOCAL=1 swift package describe
+SWIFTRIME_USE_LOCAL=1 swift test
 ```
 
 `prepare.sh` 校驗下載檔後才解壓，並產生測試資料。若校驗失敗，刪除錯誤訊息指定的單一快取檔再試。原生建置使用 C++17、Release、`-fapplication-extension`，關閉 librime 日誌與外掛載入。以 libtool 合併每個平台的靜態庫，再由 xcodebuild 建立 `Artifacts/CRime.xcframework`。SwiftPM 連結系統 libc++。可設定 `JOBS=4` 降低平行編譯數。
 
-**先建置再匯入本機套件。** SwiftPM 在解析時就需要 XCFramework。倉庫不包含二進位檔，直接用遠端 Git URL 解析尚不可用。每次建置會產生該次輸出的 SHA-256 清單，編譯器與路徑可能影響結果。下載版本與雜湊見 [來源清單](Scripts/sources.lock) 和 [相依授權](THIRD_PARTY.md)。
+使用 `SWIFTRIME_USE_LOCAL=1` 時，SwiftPM 會改用已建置的本機 XCFramework。省略此環境變數即可驗證已發布的版本。下載版本與雜湊見 [來源清單](Scripts/sources.lock) 和 [相依授權](THIRD_PARTY.md)。
+
+### 發布新版
+
+1. 完成本機原生建置與測試，執行 `Scripts/package-release.sh`。腳本會檢查檔案雜湊、附上第三方聲明，產生 `Artifacts/CRime.xcframework.zip` 並印出 SwiftPM checksum。
+2. 將 Package.swift 中的下載網址與 checksum 更新為新版本，提交後使用同一個版本標籤建立 GitHub Release，附上剛才產生的 ZIP。保留舊版本檔案，以免影響已鎖定的相依套件。
+3. 在全新專案中指定新版本，確認 SwiftPM 能自動下載、校驗並連結。
 
 ## 使用方式
 
@@ -66,6 +90,8 @@ func example(shared: URL, user: URL, needsDeployment: Bool) async throws -> Stri
 - 由宿主管理資料版本及跨程序寫入。部署前關閉所有 Session。大型部署宜在主程式完成，啟動時會檢查已建置資料和方案清單。不同程序各自持有引擎。
 
 ## 驗證
+
+以下 smoke.sh 命令使用本機建置的 XCFramework。
 
 ```sh
 swift test --sanitize=address
