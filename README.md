@@ -67,31 +67,57 @@ SWIFTRIME_USE_LOCAL=1 swift test
 
 ```swift
 import Foundation
+
 import SwiftRime
 
-func example(shared: URL, user: URL, needsDeployment: Bool) async throws -> String? {
-    let engine = RimeEngine.shared
-    try await engine.start(configuration: .init(sharedDataDirectory: shared, userDataDirectory: user))
+func example(shared: URL, user: URL, needsDeployment: Bool) async throws -> String?
+{
+    func isTarget(_ candidate: RimeCandidate) -> Bool
+    {
+        let isMatch: Bool = candidate.text == "你"
+
+        return isMatch
+    }
+
+    let engine: RimeEngine = RimeEngine.shared
+    let configuration = RimeConfiguration(sharedDataDirectory: shared, userDataDirectory: user)
+    try await engine.start(configuration: configuration)
+
     do {
-        if needsDeployment { try await engine.deploy() }
-        let session = try await engine.openSession(schema: .bopomofo)
-        for symbol in "ㄋㄧˇ" {
-            _ = try await engine.process(.bopomofo(symbol), in: session)
+
+        if needsDeployment {
+
+            try await engine.deploy()
         }
-        let page = try await engine.snapshot(in: session)
+
+        let session: RimeSession = try await engine.openSession(schema: .bopomofo)
+
+        for symbol in "ㄋㄧˇ" {
+
+            let key: RimeKey = RimeKey.bopomofo(symbol)
+            _ = try await engine.process(key, in: session)
+        }
+
+        let page: RimeSnapshot = try await engine.snapshot(in: session)
         var output: String?
-        if let candidate = page.candidates.first(where: { $0.text == "你" }) {
-            let result = try await engine.select(candidate.id, in: session)
+
+        if let candidate = page.candidates.first(where: isTarget) {
+
+            let result: RimeResult = try await engine.select(candidate.id, in: session)
             output = result.committedText
             if output == nil && result.snapshot.isComposing {
+
                 output = try await engine.commit(in: session).committedText
             }
         }
+
         _ = try await engine.clear(in: session)
         try await engine.closeSession(session)
         try await engine.shutdown()
+
         return output
     } catch {
+
         try? await engine.shutdown()
         throw error
     }

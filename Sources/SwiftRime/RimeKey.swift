@@ -1,31 +1,86 @@
-public enum RimeKey: Sendable {
-    case bopomofo(Character), ascii(Character)
-    case space, backspace, `return`, escape, left, up, right, down
+/// A logical key translated to a librime key code.
+public
+enum RimeKey: Sendable
+{
+    /// A Zhuyin symbol or tone mark on the standard Dachen layout.
+    case bopomofo(Character)
+
+    /// A printable ASCII character, including tone keys and separators.
+    case ascii(Character)
+    case space
+    case backspace
+    case `return`
+    case escape
+    case left
+    case up
+    case right
+    case down
+
+    // MARK: - Properties -
 
     // Standard Dachen layout from zhuyin.yaml, including neutral tone.
-    private static let layout = Dictionary(uniqueKeysWithValues: zip(
-        "ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˉˊˇˋ˙",
-        "1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/- 6347".utf8
-    ))
+    private static
+    let symbols = "ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˉˊˇˋ˙"
 
-    func code() throws -> Int32 {
+    private static
+    let keys = "1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/- 6347"
+
+    private static
+    let layout: Dictionary<Character, UInt8> = makeLayout()
+
+    // MARK: - Methods -
+
+    internal
+    func code() throws -> Int32
+    {
+        let code: Int32
         switch self {
-        case .bopomofo(let symbol):
-            guard let value = Self.layout[symbol] else { throw RimeError.invalidKey }
-            return Int32(value)
-        case .ascii(let character):
-            guard let value = character.asciiValue, (32...126).contains(value) else {
+
+        case let .bopomofo(symbol):
+            guard let value = Self.layout[symbol] else {
+
                 throw RimeError.invalidKey
             }
-            return Int32(value)
-        case .space: return 32
-        case .backspace: return 0xff08
-        case .return: return 0xff0d
-        case .escape: return 0xff1b
-        case .left: return 0xff51
-        case .up: return 0xff52
-        case .right: return 0xff53
-        case .down: return 0xff54
+            code = Int32(value)
+        case let .ascii(character):
+            guard let value = character.asciiValue, (32...126).contains(value) else {
+
+                throw RimeError.invalidKey
+            }
+            code = Int32(value)
+        case .space:
+            code = 32
+        case .backspace:
+            code = 0xff08
+        case .return:
+            code = 0xff0d
+        case .escape:
+            code = 0xff1b
+        case .left:
+            code = 0xff51
+        case .up:
+            code = 0xff52
+        case .right:
+            code = 0xff53
+        case .down:
+            code = 0xff54
         }
+
+        return code
+    }
+}
+
+// MARK: - Private Methods -
+
+private
+extension RimeKey
+{
+    static
+    func makeLayout() -> Dictionary<Character, UInt8>
+    {
+        let pairs: Zip2Sequence<String, String.UTF8View> = zip(Self.symbols, Self.keys.utf8)
+        let layout = Dictionary(uniqueKeysWithValues: pairs)
+
+        return layout
     }
 }
